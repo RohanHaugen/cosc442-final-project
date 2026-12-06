@@ -7,6 +7,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Check out the repository
@@ -22,7 +23,8 @@ jobs:
         run: chmod +x ./mvnw
         
       - name: Build and run the tests
-        run: ./mvnw -B clean test
+        timeout-minutes: 10
+        run: xvfb-run -a ./mvnw -B clean test
 
       # Additional steps can be added here.
   test:
@@ -46,11 +48,12 @@ jobs:
         run: chmod +x ./mvnw
 
       - name: Run JUnit regression tests
-        run: ./mvnw test
+        timeout-minutes: 10
+        run: xvfb-run -a ./mvnw test
 
       # Add PIT mutation testing later
       - name: Run PIT mutation testing
-        run: ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage
+        run: xvfb-run -a ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage
 
       - name: Run SpotBugs static analysis
         run: ./mvnw compile com.github.spotbugs:spotbugs-maven-plugin:spotbugs

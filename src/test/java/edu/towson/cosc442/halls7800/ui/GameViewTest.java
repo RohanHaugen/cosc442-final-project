@@ -19,9 +19,12 @@ import edu.towson.cosc442.halls7800.world.Terrain;
 import edu.towson.cosc442.halls7800.world.Trap;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.prefs.Preferences;
 import javafx.application.Platform;
 import javafx.scene.Scene;
@@ -33,11 +36,30 @@ import org.junit.jupiter.api.io.TempDir;
 
 class GameViewTest {
 
+    private static final long FX_STARTUP_TIMEOUT_SECONDS = 10;
+    private static final long FX_TASK_TIMEOUT_SECONDS = 20;
+
     @BeforeAll
     static void startJavaFx() throws InterruptedException {
-        CountDownLatch started = new CountDownLatch(1);
-        Platform.startup(started::countDown);
-        assertTrue(started.await(10, TimeUnit.SECONDS));
+        CompletableFuture<Void> started = new CompletableFuture<>();
+        Thread startupThread = new Thread(() -> {
+            try {
+                Platform.startup(() -> started.complete(null));
+            } catch (RuntimeException | LinkageError e) {
+                started.completeExceptionally(e);
+            }
+        }, "javafx-test-startup");
+        startupThread.setDaemon(true);
+        startupThread.start();
+
+        try {
+            started.get(FX_STARTUP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            startupThread.interrupt();
+            throw new AssertionError("JavaFX startup timed out; a display server may be unavailable.", e);
+        } catch (ExecutionException e) {
+            throw new AssertionError("JavaFX failed to initialize.", e.getCause());
+        }
         Platform.setImplicitExit(false);
     }
 
@@ -48,7 +70,7 @@ class GameViewTest {
 
     @Test
     void rendersSessionAndHandlesHelpJournalLookAndPendingActions() throws Exception {
-        FutureTask<GameView> task = new FutureTask<>(() -> {
+        GameView view = runOnJavaFxThread(() -> {
             GameSession session = new GameSession(87L,
                     new FixedFloorSource().add("Room", "#################",
                             "#...............#", "#...............#", "#.......@.......#",
@@ -64,70 +86,71 @@ class GameViewTest {
             AudioPlayer audio = new AudioPlayer();
             boolean musicWasOn = audio.isMusicOn();
             boolean soundWasOn = audio.isSoundOn();
-            if (musicWasOn) {
-                audio.toggleMusic();
-            }
-            if (soundWasOn) {
-                audio.toggleSoundEffects();
-            }
-            GameView.Listener listener = new GameView.Listener() {
-                @Override
-                public void quitToTitle(GameSession ignored) {
+            try {
+                if (musicWasOn) {
+                    audio.toggleMusic();
                 }
-
-                @Override
-                public void runFinished(GameSession ignored) {
+                if (soundWasOn) {
+                    audio.toggleSoundEffects();
                 }
-            };
-            GameView view = new GameView(session, listener, audio);
-            view.resize(1000, 700);
-            new Scene(view, 1000, 700);
-            view.applyCss();
-            view.layout();
-            view.refresh();
-            view.keyPressed(KeyCode.F1);
-            view.keyPressed(KeyCode.TAB);
-            view.keyPressed(KeyCode.ESCAPE);
-            view.keyPressed(KeyCode.J);
-            view.keyPressed(KeyCode.ESCAPE);
-            view.keyPressed(KeyCode.L);
-            view.keyPressed(KeyCode.RIGHT);
-            view.keyPressed(KeyCode.L);
-            view.keyPressed(KeyCode.U);
-            view.keyPressed(KeyCode.ESCAPE);
-            view.keyTyped("?");
-            view.keyPressed(KeyCode.TAB);
-            view.keyPressed(KeyCode.ESCAPE);
+                GameView.Listener listener = new GameView.Listener() {
+                    @Override
+                    public void quitToTitle(GameSession ignored) {
+                    }
 
-            if (audio.isMusicOn() != musicWasOn) {
-                audio.toggleMusic();
+                    @Override
+                    public void runFinished(GameSession ignored) {
+                    }
+                };
+                GameView createdView = new GameView(session, listener, audio);
+                createdView.resize(1000, 700);
+                new Scene(createdView, 1000, 700);
+                createdView.applyCss();
+                createdView.layout();
+                createdView.refresh();
+                createdView.keyPressed(KeyCode.F1);
+                createdView.keyPressed(KeyCode.TAB);
+                createdView.keyPressed(KeyCode.ESCAPE);
+                createdView.keyPressed(KeyCode.J);
+                createdView.keyPressed(KeyCode.ESCAPE);
+                createdView.keyPressed(KeyCode.L);
+                createdView.keyPressed(KeyCode.RIGHT);
+                createdView.keyPressed(KeyCode.L);
+                createdView.keyPressed(KeyCode.U);
+                createdView.keyPressed(KeyCode.ESCAPE);
+                createdView.keyTyped("?");
+                createdView.keyPressed(KeyCode.TAB);
+                createdView.keyPressed(KeyCode.ESCAPE);
+                return createdView;
+            } finally {
+                if (audio.isMusicOn() != musicWasOn) {
+                    audio.toggleMusic();
+                }
+                if (audio.isSoundOn() != soundWasOn) {
+                    audio.toggleSoundEffects();
+                }
+                audio.close();
             }
-            if (audio.isSoundOn() != soundWasOn) {
-                audio.toggleSoundEffects();
-            }
-            audio.close();
-            return view;
         });
-        Platform.runLater(task);
-        GameView view = task.get(20, TimeUnit.SECONDS);
         assertSame(view, view.root());
     }
 
     @Test
     void applicationActionsSaveContinueFinishTutorialAndRestoreUserSettings(@TempDir Path tempDir) throws Exception {
-        FutureTask<Boolean> task = new FutureTask<>(() -> {
+        boolean saved = runOnJavaFxThread(() -> {
             String oldHome = System.getProperty("halls7800.home");
             Preferences prefs = Preferences.userRoot().node("edu/towson/cosc442/halls7800");
             boolean oldMusic = prefs.getBoolean("music", true);
             boolean oldSound = prefs.getBoolean("sfx", true);
+            HallsApp app = null;
             try {
                 System.setProperty("halls7800.home", tempDir.toString());
                 prefs.putBoolean("music", false);
                 prefs.putBoolean("sfx", false);
-                HallsApp app = new HallsApp();
+                app = new HallsApp();
                 app.newGame("Ada", Difficulty.UNDERGRADUATE);
                 app.quitToTitle(GameFactory.newGame(44L, "Ada"));
-                boolean saved = Files.isRegularFile(tempDir.resolve("current-run.txt"));
+                boolean saveCreated = Files.isRegularFile(tempDir.resolve("current-run.txt"));
                 app.continueGame();
 
                 GameSession tutorial = GameFactory.newTutorial("Ada");
@@ -136,9 +159,11 @@ class GameViewTest {
                 app.runFinished(tutorial);
                 app.tutorial("Rae");
                 app.quitToTitle(GameFactory.newTutorial("Rae"));
-                app.stop();
-                return saved;
+                return saveCreated;
             } finally {
+                if (app != null) {
+                    app.stop();
+                }
                 if (oldHome == null) {
                     System.clearProperty("halls7800.home");
                 } else {
@@ -148,7 +173,17 @@ class GameViewTest {
                 prefs.putBoolean("sfx", oldSound);
             }
         });
+        assertTrue(saved);
+    }
+
+    private static <T> T runOnJavaFxThread(Callable<T> action) throws Exception {
+        FutureTask<T> task = new FutureTask<>(action);
         Platform.runLater(task);
-        assertTrue(task.get(20, TimeUnit.SECONDS));
+        try {
+            return task.get(FX_TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            task.cancel(false);
+            throw new AssertionError("Timed out waiting for the JavaFX application thread.", e);
+        }
     }
 }
