@@ -18,7 +18,9 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-
+      - name: Make mvnw executable
+        run: chmod +x ./mvnw
+        
       - name: Build and run the tests
         run: ./mvnw -B clean test
 
