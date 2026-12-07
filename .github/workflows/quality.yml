@@ -19,6 +19,35 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+
+      - name: Restore jqwik database
+        uses: actions/cache/restore@v4
+        with:
+          path: .jqwik-database
+          key: jqwik-db-${{ github.run_id }}
+          restore-keys: jqwik-db-   
+      - name: Build, test, coverage
+        run: mvn -B verify
+ 
+      # save when tests fail
+      - name: save jqwik database
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .jqwik-database
+          key: jqwik-db-${{ github.run_id }}
+ 
+      - name: upload test and coverage reports.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ github.run_number }}
+          path: |
+            target/surefire-reports/
+            target/site/jacoco/
+            .jqwik-database
+          if-no-files-found: ignore  
+
       - name: Make mvnw executable
         run: chmod +x ./mvnw
         
