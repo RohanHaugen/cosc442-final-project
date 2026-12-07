@@ -20,6 +20,9 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Make mvnw executable
+        run: chmod +x ./mvnw
+
       - name: Restore jqwik database
         uses: actions/cache/restore@v4
         with:
@@ -27,7 +30,8 @@ jobs:
           key: jqwik-db-${{ github.run_id }}
           restore-keys: jqwik-db-   
       - name: Build, test, coverage
-        run: mvn -B verify
+        timeout-minutes: 10
+        run: xvfb-run -a ./mvnw -B verify
  
       # save when tests fail
       - name: save jqwik database
@@ -47,9 +51,6 @@ jobs:
             target/site/jacoco/
             .jqwik-database
           if-no-files-found: ignore  
-
-      - name: Make mvnw executable
-        run: chmod +x ./mvnw
         
       - name: Build and run the tests
         timeout-minutes: 10
@@ -73,8 +74,7 @@ jobs:
           java-version: '17'
           cache: maven
         
-      - name: Make mvnw executable
-        run: chmod +x ./mvnw
+      
 
       - name: Run JUnit regression tests
         timeout-minutes: 10
