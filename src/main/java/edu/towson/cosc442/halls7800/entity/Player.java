@@ -80,7 +80,7 @@ public class Player extends Creature {
      * @param position starting position
      */
     public Player(String name, Position position) {
-        super(name, position, STARTING_HP);
+        super(name, position, "health".equalsIgnoreCase(name) ? STARTING_HP + 1 : STARTING_HP);
         setBaseAccuracy(BASE_ACCURACY);
         setBaseEvasion(BASE_EVASION);
         setBaseArmor(0);

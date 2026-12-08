@@ -16,6 +16,18 @@ import org.junit.jupiter.api.Test;
 class PlayerTest {
 
     @Test
+    void healthNameEasterEggAddsOneBaseHealth() {
+        Player health = new Player("health", new Position(0, 0));
+        Player healthMixedCase = new Player("Health", new Position(0, 0));
+        Player other = new Player("Ada", new Position(0, 0));
+
+        assertEquals(Player.STARTING_HP + 1, health.maxHp());
+        assertEquals(Player.STARTING_HP + 1, health.hp());
+        assertEquals(Player.STARTING_HP + 1, healthMixedCase.maxHp());
+        assertEquals(Player.STARTING_HP, other.maxHp());
+    }
+
+    @Test
     void managesEquipmentRatingsAndGold() {
         Player player = new Player("Ada", new Position(2, 3));
         Weapon weapon = new Weapon(Weapon.Kind.DAGGER, 0, true);
