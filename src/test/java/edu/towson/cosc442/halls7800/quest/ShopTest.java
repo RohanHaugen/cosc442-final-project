@@ -64,6 +64,25 @@ class ShopTest {
     }
 
     @Test
+    void failedPurchaseDoesNotChargeGoldOrRemoveStock() {
+        Shop shop = new Shop(new ItemGenerator(), new SplitMixRng(8));
+        Player player = new Player("Lin", new Position(0, 0));
+        Identification id = new Identification(new SplitMixRng(9));
+        for (int i = 0; i < player.inventory().capacity(); i++) {
+            player.inventory().add(new Weapon(Weapon.Kind.DAGGER, i, true));
+        }
+
+        Item item = shop.stock().get(0);
+        int initialGold = Shop.buyPrice(item);
+        player.addGold(initialGold);
+
+        assertTrue(shop.buy(0, player, id).contains("pack's full"));
+
+        assertEquals(initialGold, player.gold());
+        assertTrue(shop.stock().contains(item));
+    }
+
+    @Test
     void labelsItemsWithTheirKnownNamesAndEnforcesPackCapacity() {
         Potion potion = new Potion(Potion.Kind.HEALING, 1);
         assertTrue(Shop.label(potion).contains("potion of healing"));
