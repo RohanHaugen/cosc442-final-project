@@ -15,6 +15,31 @@ import org.junit.jupiter.api.Test;
 class ThrowCommandTest {
 
     @Test
+    void throwCommandWorks() {
+        GameSession game = new GameSession(23L, new FixedFloorSource().add("Room",
+                "#############", "#...........#", "#...........#", "#.....@.....#", "#...........#", "#############"),
+                "Tester");
+        ThrownWeapon darts = new ThrownWeapon(ThrownWeapon.Kind.DART, 2);
+        game.player().inventory().add(darts);
+        int slot = game.player().inventory().indexOf(darts);
+
+        Position targetPosition = game.player().position().step(Direction.EAST).step(Direction.EAST);
+        Monster target = new Monster(MonsterType.GIANT_RAT, targetPosition, true);
+        game.addMonster(target);
+        game.refreshVisibility();
+
+        CommandResult result = new ThrowCommand(slot).execute(game);
+
+        assertTrue(result.performed());
+        assertEquals(1, game.player().inventory().get(slot).quantity());
+        assertEquals(1, game.itemsAt(targetPosition).size());
+        assertTrue(game.itemsAt(targetPosition).get(0) instanceof ThrownWeapon thrown
+                && thrown.kind() == ThrownWeapon.Kind.DART);
+        assertEquals(Monster.State.HUNTING, target.state());
+        assertEquals(game.player().position(), target.lastKnownPlayerPosition());
+    }
+
+    @Test
     void rejectsInvalidSlotsAndNoTargetThenThrowsAtNearestVisibleMonster() {
         GameSession game = new GameSession(17L, new FixedFloorSource().add("Room",
                 "#############", "#...........#", "#...........#", "#.....@.....#", "#...........#", "#############"),
