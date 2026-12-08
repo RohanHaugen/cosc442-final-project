@@ -28,7 +28,9 @@ class ConversationsTest {
         assertTrue(Conversations.talk(game, archivist).contains("0 of 3"));
 
         game.player().inventory().add(new QuestItem(QuestItem.Kind.REQUIREMENTS_PAGE, 3));
-        game.quests().get(Quest.Id.LOST_REQUIREMENTS).setProgress(3);
+        game.quests().update(game);
+        assertEquals(3, game.quests().get(Quest.Id.LOST_REQUIREMENTS).progress());
+        assertEquals(Quest.State.READY, game.quests().state(Quest.Id.LOST_REQUIREMENTS));
         String reward = Conversations.talk(game, archivist);
         assertTrue(reward.contains("100 gold"));
         assertEquals(100, game.player().gold());
