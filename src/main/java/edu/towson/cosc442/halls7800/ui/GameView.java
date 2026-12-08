@@ -122,6 +122,12 @@ public class GameView extends BorderPane implements Screen {
         this.audio = audio;
         session.events().subscribe(audio::onEvent);
 
+        buildMapPane();
+        buildSidePanel();
+        buildMessageLog();
+    }
+
+    private void buildMapPane() {
         Pane mapPane = new Pane(canvas);
         mapPane.setStyle("-fx-background-color: #0b0b10;");
         canvas.widthProperty().bind(mapPane.widthProperty());
@@ -129,7 +135,9 @@ public class GameView extends BorderPane implements Screen {
         canvas.widthProperty().addListener((obs, oldV, newV) -> drawMap());
         canvas.heightProperty().addListener((obs, oldV, newV) -> drawMap());
         setCenter(mapPane);
+    }
 
+    private void buildSidePanel() {
         Label title = label(16, true);
         title.setText("THE HALLS OF 7800");
         Label hint = label(11, false);
@@ -150,7 +158,9 @@ public class GameView extends BorderPane implements Screen {
         sideScroll.setMinWidth(SIDE_WIDTH);
         sideScroll.setStyle("-fx-background: #15141c; -fx-background-color: #15141c;");
         setRight(sideScroll);
+    }
 
+    private void buildMessageLog() {
         VBox log = new VBox(2);
         log.setPadding(new Insets(8, 12, 8, 12));
         log.setStyle(PANEL_STYLE);
@@ -176,67 +186,88 @@ public class GameView extends BorderPane implements Screen {
     @Override
     public void keyPressed(KeyCode code) {
         if (session.phase() != GamePhase.PLAYING) {
-            if (code == KeyCode.ENTER || code == KeyCode.ESCAPE) {
-                listener.runFinished(session);
-            }
+            handleFinishedRunKey(code);
             return;
         }
         if (session.isShopOpen()) {
             onShopKey(code);
             return;
         }
-        if (!session.player().perkChoices().isEmpty() && session.phase() == GamePhase.PLAYING) {
-            int choice = switch (code) {
-                case DIGIT1, NUMPAD1 -> 0;
-                case DIGIT2, NUMPAD2 -> 1;
-                case DIGIT3, NUMPAD3 -> 2;
-                default -> -1;
-            };
-            List<Perk> offered = session.player().perkChoices();
-            if (choice >= 0 && choice < offered.size()) {
-                session.choosePerk(offered.get(choice));
-            }
-            refresh();
+        if (handlePerkKey(code) || handleLookKey(code) || handlePendingItemKey(code)) {
             return;
         }
-        if (lookCursor != null) {
-            Direction d = InputMapper.directionFor(code);
-            if (d != null) {
-                Position next = lookCursor.step(d);
-                if (session.currentFloor().isInBounds(next)) {
-                    lookCursor = next;
-                }
-            } else if (code == KeyCode.ESCAPE || code == KeyCode.L) {
-                lookCursor = null;
-            }
-            refresh();
-            return;
+        handlePlayingKey(code);
+    }
+
+    private void handleFinishedRunKey(KeyCode code) {
+        if (code == KeyCode.ENTER || code == KeyCode.ESCAPE) {
+            listener.runFinished(session);
         }
-        if (pending != ItemAction.NONE) {
-            if (code.isLetterKey()) {
-                int slot = Inventory.indexFor(code.getChar().charAt(0));
-                ItemAction action = pending;
-                pending = ItemAction.NONE;
-                submit(switch (action) {
-                    case USE -> new UseItemCommand(slot);
-                    case DROP -> new DropCommand(slot);
-                    case THROW -> new ThrowCommand(slot);
-                    default -> null;
-                });
-            } else if (code == KeyCode.ESCAPE) {
-                pending = ItemAction.NONE;
-            }
-            refresh();
-            return;
+    }
+
+    private boolean handlePerkKey(KeyCode code) {
+        List<Perk> offered = session.player().perkChoices();
+        if (offered.isEmpty()) {
+            return false;
         }
+        int choice = switch (code) {
+            case DIGIT1, NUMPAD1 -> 0;
+            case DIGIT2, NUMPAD2 -> 1;
+            case DIGIT3, NUMPAD3 -> 2;
+            default -> -1;
+        };
+        if (choice >= 0 && choice < offered.size()) {
+            session.choosePerk(offered.get(choice));
+        }
+        refresh();
+        return true;
+    }
+
+    private boolean handleLookKey(KeyCode code) {
+        if (lookCursor == null) {
+            return false;
+        }
+        Direction direction = InputMapper.directionFor(code);
+        if (direction != null) {
+            Position next = lookCursor.step(direction);
+            if (session.currentFloor().isInBounds(next)) {
+                lookCursor = next;
+            }
+        } else if (code == KeyCode.ESCAPE || code == KeyCode.L) {
+            lookCursor = null;
+        }
+        refresh();
+        return true;
+    }
+
+    private boolean handlePendingItemKey(KeyCode code) {
+        if (pending == ItemAction.NONE) {
+            return false;
+        }
+        if (code.isLetterKey()) {
+            int slot = Inventory.indexFor(code.getChar().charAt(0));
+            ItemAction action = pending;
+            pending = ItemAction.NONE;
+            submit(itemCommand(action, slot));
+        } else if (code == KeyCode.ESCAPE) {
+            pending = ItemAction.NONE;
+        }
+        refresh();
+        return true;
+    }
+
+    private Command itemCommand(ItemAction action, int slot) {
+        return switch (action) {
+            case USE -> new UseItemCommand(slot);
+            case DROP -> new DropCommand(slot);
+            case THROW -> new ThrowCommand(slot);
+            case NONE -> null;
+        };
+    }
+
+    private void handlePlayingKey(KeyCode code) {
         if (code == KeyCode.ESCAPE) {
-            if (showHelp || showJournal) {
-                showHelp = false;
-                showJournal = false;
-                refresh();
-            } else {
-                listener.quitToTitle(session);
-            }
+            handleEscapeKey();
             return;
         }
         switch (code) {
@@ -255,6 +286,16 @@ public class GameView extends BorderPane implements Screen {
             }
         }
         refresh();
+    }
+
+    private void handleEscapeKey() {
+        if (showHelp || showJournal) {
+            showHelp = false;
+            showJournal = false;
+            refresh();
+        } else {
+            listener.quitToTitle(session);
+        }
     }
 
     private void onShopKey(KeyCode code) {
@@ -298,12 +339,32 @@ public class GameView extends BorderPane implements Screen {
 
     /** Redraws the whole screen from the current game state. */
     public void refresh() {
+        refreshAudioStatus();
+        refreshFloorStatus();
+        refreshPlayerStatus();
+        refreshPrompt();
+        refreshMessages();
+        drawMap();
+    }
+
+    private void refreshAudioStatus() {
         audio.playMusic(Tune.forSession(session));
         soundLabel.setText(!audio.isAvailable() ? "No audio device found"
                 : "Music " + (audio.isMusicOn() ? "on" : "off") + " (M)   Sound " + (audio.isSoundOn() ? "on" : "off") + " (N)");
+    }
+
+    private void refreshFloorStatus() {
         FloorView floor = session.currentFloor();
         floorLabel.setText(floor.name() + "\nDepth " + floor.depth() + " of " + session.deepestDepth());
+    }
+
+    private void refreshPlayerStatus() {
         Player player = session.player();
+        statusLabel.setText(playerStatusText(player));
+        inventoryLabel.setText(inventoryText(player));
+    }
+
+    private String playerStatusText(Player player) {
         int nextLevel = Math.min(player.level() + 1, Experience.MAX_LEVEL);
         StringBuilder status = new StringBuilder(player.name())
                 .append("\nLevel   ").append(player.level())
@@ -326,31 +387,42 @@ public class GameView extends BorderPane implements Screen {
         for (StatusEffect e : player.effects().active()) {
             status.append("\n* ").append(e.type().displayName()).append(" (").append(e.remaining()).append(')');
         }
+        FloorView floor = session.currentFloor();
         List<Monster> seen = session.monsters().stream().filter(m -> floor.isVisible(m.position())).toList();
-        if (!seen.isEmpty()) {
-            status.append("\n\nIn view:");
-            for (Monster m : seen.subList(0, Math.min(seen.size(), MAX_LISTED_MONSTERS))) {
-                status.append("\n").append(m.type().glyph()).append(' ').append(m.name())
-                        .append(m.isAsleep() ? " (asleep)" : " " + m.hp() + "/" + m.maxHp());
-            }
-            if (seen.size() > MAX_LISTED_MONSTERS) {
-                status.append("\n...and ").append(seen.size() - MAX_LISTED_MONSTERS).append(" more");
-            }
+        appendVisibleMonsters(status, seen);
+        return status.toString();
+    }
+
+    private void appendVisibleMonsters(StringBuilder status, List<Monster> seen) {
+        if (seen.isEmpty()) {
+            return;
         }
-        statusLabel.setText(status.toString());
-        inventoryLabel.setText(inventoryText(player));
+        status.append("\n\nIn view:");
+        for (Monster monster : seen.subList(0, Math.min(seen.size(), MAX_LISTED_MONSTERS))) {
+            status.append("\n").append(monster.type().glyph()).append(' ').append(monster.name())
+                    .append(monster.isAsleep()
+                            ? " (asleep)" : " " + monster.hp() + "/" + monster.maxHp());
+        }
+        if (seen.size() > MAX_LISTED_MONSTERS) {
+            status.append("\n...and ").append(seen.size() - MAX_LISTED_MONSTERS).append(" more");
+        }
+    }
+
+    private void refreshPrompt() {
         if (lookCursor != null) {
             promptLabel.setText("Examine: " + Examiner.describe(session, lookCursor) + "   (move to look, L or Esc to stop)");
         } else {
             promptLabel.setText(pending == ItemAction.NONE ? "" : pending.prompt + " (letter, Esc to cancel)");
         }
+    }
+
+    private void refreshMessages() {
         List<MessageLog.Entry> recent = session.messages().recent(LOG_LINES);
         for (int i = 0; i < LOG_LINES; i++) {
             int index = i - (LOG_LINES - recent.size());
             logLines.get(i).setText(index >= 0 ? recent.get(index).display() : "");
             logLines.get(i).setOpacity(i == LOG_LINES - 1 ? 1.0 : 0.72 + 0.05 * i);
         }
-        drawMap();
     }
 
     private void drawMap() {
@@ -366,6 +438,17 @@ public class GameView extends BorderPane implements Screen {
         int rows = (int) Math.ceil(height / tile);
         int originX = Camera.origin(player.x(), cols, floor.width());
         int originY = Camera.origin(player.y(), rows, floor.height());
+        drawTerrain(g, floor, player, tile, cols, rows, originX, originY);
+        drawItems(g, floor, tile, originX, originY);
+        drawTraps(g, floor, tile, originX, originY);
+        drawFires(g, floor, tile, originX, originY);
+        drawActors(g, floor, tile, originX, originY);
+        TileRenderer.drawPlayer(g, mapX(player, originX, tile), mapY(player, originY, tile), tile);
+        drawMapOverlays(g, width, height, originX, originY, tile);
+    }
+
+    private void drawTerrain(GraphicsContext g, FloorView floor, Position player, int tile, int cols, int rows,
+            int originX, int originY) {
         for (int sy = 0; sy < rows; sy++) {
             for (int sx = 0; sx < cols; sx++) {
                 Position p = new Position(originX + sx, originY + sy);
@@ -383,51 +466,74 @@ public class GameView extends BorderPane implements Screen {
                 TileRenderer.shade(g, sx * tile, sy * tile, tile, light, !visible);
             }
         }
+    }
+
+    private void drawItems(GraphicsContext g, FloorView floor, int tile, int originX, int originY) {
         for (Map.Entry<Position, List<Item>> pile : session.contents().piles().entrySet()) {
             Position p = pile.getKey();
             if (floor.isVisible(p) && !pile.getValue().isEmpty()) {
                 Item top = pile.getValue().get(pile.getValue().size() - 1);
-                TileRenderer.drawItem(g, top.category(), (p.x() - originX) * tile, (p.y() - originY) * tile, tile);
+                TileRenderer.drawItem(g, top.category(), mapX(p, originX, tile), mapY(p, originY, tile), tile);
             }
         }
+    }
+
+    private void drawTraps(GraphicsContext g, FloorView floor, int tile, int originX, int originY) {
         for (Map.Entry<Position, Trap> entry : session.contents().traps().entrySet()) {
             Position p = entry.getKey();
             if (!entry.getValue().isHidden() && floor.isExplored(p)) {
-                TileRenderer.drawTrap(g, entry.getValue(), (p.x() - originX) * tile, (p.y() - originY) * tile, tile);
+                TileRenderer.drawTrap(g, entry.getValue(), mapX(p, originX, tile), mapY(p, originY, tile), tile);
             }
         }
+    }
+
+    private void drawFires(GraphicsContext g, FloorView floor, int tile, int originX, int originY) {
         for (Map.Entry<Position, Integer> fire : session.contents().fires().entrySet()) {
             Position p = fire.getKey();
             if (floor.isVisible(p)) {
-                TileRenderer.drawFire(g, (p.x() - originX) * tile, (p.y() - originY) * tile, tile, fire.getValue());
+                TileRenderer.drawFire(g, mapX(p, originX, tile), mapY(p, originY, tile), tile, fire.getValue());
             }
         }
+    }
+
+    private void drawActors(GraphicsContext g, FloorView floor, int tile, int originX, int originY) {
         Companion doc = session.companion();
         if (doc != null && floor.isVisible(doc.position())) {
-            TileRenderer.drawCompanion(g, doc, (doc.position().x() - originX) * tile,
-                    (doc.position().y() - originY) * tile, tile);
+            TileRenderer.drawCompanion(g, doc, mapX(doc.position(), originX, tile),
+                    mapY(doc.position(), originY, tile), tile);
         }
         for (Npc npc : session.contents().npcs()) {
             if (floor.isVisible(npc.position())) {
-                TileRenderer.drawNpc(g, npc, (npc.position().x() - originX) * tile,
-                        (npc.position().y() - originY) * tile, tile);
+                TileRenderer.drawNpc(g, npc, mapX(npc.position(), originX, tile),
+                        mapY(npc.position(), originY, tile), tile);
             }
         }
         for (Monster m : session.monsters()) {
             if (floor.isVisible(m.position())) {
-                TileRenderer.drawMonster(g, m, (m.position().x() - originX) * tile,
-                        (m.position().y() - originY) * tile, tile);
+                TileRenderer.drawMonster(g, m, mapX(m.position(), originX, tile),
+                        mapY(m.position(), originY, tile), tile);
             }
         }
-        TileRenderer.drawPlayer(g, (player.x() - originX) * tile, (player.y() - originY) * tile, tile);
-        if (lookCursor != null) {
-            g.setStroke(Color.web("#f2c14e"));
-            g.setLineWidth(2);
-            g.strokeRect((lookCursor.x() - originX) * tile + 1, (lookCursor.y() - originY) * tile + 1, tile - 2, tile - 2);
-        }
+    }
+
+    private void drawMapOverlays(GraphicsContext g, double width, double height, int originX, int originY, int tile) {
+        drawLookCursor(g, originX, originY, tile);
         if (session.phase() != GamePhase.PLAYING) {
             drawEndBanner(g, width, height);
         }
+        drawActivePanel(g, width, height);
+    }
+
+    private void drawLookCursor(GraphicsContext g, int originX, int originY, int tile) {
+        if (lookCursor != null) {
+            g.setStroke(Color.web("#f2c14e"));
+            g.setLineWidth(2);
+            g.strokeRect(mapX(lookCursor, originX, tile) + 1, mapY(lookCursor, originY, tile) + 1,
+                    tile - 2, tile - 2);
+        }
+    }
+
+    private void drawActivePanel(GraphicsContext g, double width, double height) {
         if (session.isShopOpen()) {
             drawShop(g, width, height);
         } else if (!session.player().perkChoices().isEmpty() && session.phase() == GamePhase.PLAYING) {
@@ -437,6 +543,14 @@ public class GameView extends BorderPane implements Screen {
         } else if (showHelp) {
             drawHelp(g, width, height);
         }
+    }
+
+    private int mapX(Position position, int originX, int tile) {
+        return (position.x() - originX) * tile;
+    }
+
+    private int mapY(Position position, int originY, int tile) {
+        return (position.y() - originY) * tile;
     }
 
     private void drawEndBanner(GraphicsContext g, double width, double height) {

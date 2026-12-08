@@ -1,6 +1,6 @@
 # Build output
 target/
-
+ccm_analysis.csv
 
 # IDEs
 .idea/
