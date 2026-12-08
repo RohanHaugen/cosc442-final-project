@@ -8,12 +8,20 @@ import edu.towson.cosc442.halls7800.effect.EffectType;
 import edu.towson.cosc442.halls7800.entity.Monster;
 import edu.towson.cosc442.halls7800.entity.MonsterType;
 import edu.towson.cosc442.halls7800.gen.FixedFloorSource;
+import edu.towson.cosc442.halls7800.gen.TrapPlacer;
 import edu.towson.cosc442.halls7800.world.Position;
 import edu.towson.cosc442.halls7800.world.Terrain;
 import edu.towson.cosc442.halls7800.world.Trap;
 import org.junit.jupiter.api.Test;
 
 class TrapsTest {
+
+    @Test
+    void trapdoorsAreNotGeneratedOnBossFloors() {
+        for (int depth : new int[] {3, 6, 9}) {
+            assertEquals(0, TrapPlacer.tableFor(depth).weightOf(Trap.Type.TRAPDOOR));
+        }
+    }
 
     @Test
     void triggerRevealsAndAppliesSnareAlarmPoisonAndFlameEffects() {
